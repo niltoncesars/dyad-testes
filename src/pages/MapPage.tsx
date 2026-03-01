@@ -1,4 +1,4 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import {
   MapPin,
   Search,
@@ -18,6 +18,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { events, cities, formatCurrency } from "@/lib/mock-data";
+import { Loader } from "@/components/ui/loader";
 
 const categoryColors: Record<string, string> = {
   Música: "#6366f1",
@@ -43,13 +44,15 @@ export default function MapPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [showFilters, setShowFilters] = useState(false);
-  const [zoomLevel, setZoomLevel] = useState(5);
+  const [map, setMap] = useState<google.maps.Map | null>(null);
+  const [markers, setMarkers] = useState<google.maps.Marker[]>([]);
+  const [infoWindows, setInfoWindows] = useState<google.maps.InfoWindow[]>([]);
+  const [loading, setLoading] = useState(true);
 
   const filteredEvents = useMemo(() => {
     return events.filter((e) => {
       if (selectedCity !== "all" && e.city_id !== selectedCity) return false;
-      if (selectedCategory !== "all" && e.category !== selectedCategory)
-        return false;
+      if (selectedCategory !== "all" && e.category !== selectedCategory) return false;
       if (
         searchQuery &&
         !e.title.toLowerCase().includes(searchQuery.toLowerCase())
@@ -62,22 +65,93 @@ export default function MapPage() {
   const activeEvent = events.find((e) => e.id === selectedEvent);
   const categories = [...new Set(events.map((e) => e.category))];
 
-  // Map bounds for Brazil
-  const mapBounds = {
-    minLat: -33.75,
-    maxLat: 5.27,
-    minLng: -73.99,
-    maxLng: -34.79,
-  };
+  useEffect(() => {
+    if (!map) return;
 
-  const latToY = (lat: number) => {
-    const range = mapBounds.maxLat - mapBounds.minLat;
-    return ((mapBounds.maxLat - lat) / range) * 100;
-  };
+    // Clear existing markers
+    markers.forEach((marker) => marker.setMap(null));
+    infoWindows.forEach((infoWindow) => infoWindow.close());
 
-  const lngToX = (lng: number) => {
-    const range = mapBounds.maxLng - mapBounds.minLng;
-    return ((lng - mapBounds.minLng) / range) * 100;
+    // Create new markers
+    const newMarkers = filteredEvents.map((event) => {
+      const marker = new google.maps.Marker({
+        position: { lat: event.latitude, lng: event.longitude },
+        map: map,
+        icon: {
+          url: "https://maps.google.com/mapfiles/ms/icons/blue-dot.png",
+          scaledSize: new google.maps.Size(24, 24),
+        },
+      });
+
+      const infoWindow = new google.maps.InfoWindow({
+        content: `
+          <div style="width: 250px; padding: 10px; background: white; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1);">
+            <div style="display: flex; gap: 10px; align-items: center; margin-bottom: 10px;">
+              <img src="${event.image}" alt="${event.title}" style="width: 50px; height: 50px; border-radius: 4px; object-fit: cover;" />
+              <div>
+                <h4 style="margin: 0; font-size: 14px; font-weight: 600;">${event.title}</h4>
+                <span style="font-size: 12px; color: #666;">${event.category}</span>
+              </div>
+            </div>
+            <div style="margin-bottom: 10px;">
+              <p style="font-size: 12px; color: #333; margin: 0;">${event.city_name}</p>
+              <p style="font-size: 11px; color: #666; margin: 0;">${event.date} - ${event.time}</p>
+            </div>
+            <div style="display: flex; justify-content: space-between; align-items: center;">
+              <span style="font-size: 12px; font-weight: 600; color: #333;">${event.price === 0 ? "GRÁTIS" : formatCurrency(event.price)}</span>
+              <button onclick="window.dispatchEvent(new CustomEvent('eventSelected', { detail: { id: '${event.id}' } }))" style="background: #6366f1; color: white; border: none; padding: 4px 8px; border-radius: 4px; font-size: 11px; cursor: pointer;">Ver Detalhes</button>
+            </div>
+          </div>
+        `,
+      });
+
+      marker.addListener("click", () => {
+        infoWindows.forEach((iw) => iw.close());
+        infoWindow.open(map, marker);
+      });
+
+      return marker;
+    });
+
+    setMarkers(newMarkers);
+    setInfoWindows(newMarkers.map(() => new google.maps.InfoWindow()));
+
+    // Fit map to show all markers
+    if (newMarkers.length > 0) {
+      const bounds = new google.maps.LatLngBounds();
+      newMarkers.forEach((marker) => bounds.extend(marker.getPosition()!));
+      map.fitBounds(bounds);
+    }
+
+    setLoading(false);
+  }, [map, filteredEvents]);
+
+  useEffect(() => {
+    if (activeEvent && map) {
+      const eventMarker = markers.find((m) => m.getPosition()?.lat() === activeEvent.latitude && m.getPosition()?.lng() === activeEvent.longitude);
+      if (eventMarker) {
+        map.panTo(eventMarker.getPosition()!);
+        map.setZoom(12);
+      }
+    }
+  }, [activeEvent, map, markers]);
+
+  useEffect(() => {
+    const eventSelectedHandler = (e: CustomEvent) => {
+      const eventId = e.detail.id;
+      setSelectedEvent(eventId);
+    };
+
+    window.addEventListener('eventSelected', eventSelectedHandler as EventListener);
+
+    return () => {
+      window.removeEventListener('eventSelected', eventSelectedHandler as EventListener);
+    };
+  }, []);
+
+  const handleMapReady = (map: google.maps.Map) => {
+    setMap(map);
+    setLoading(false);
   };
 
   return (
@@ -236,7 +310,7 @@ export default function MapPage() {
                     <div className="flex items-center justify-between mt-2">
                       <span className="font-bold text-sm text-primary">
                         {event.price === 0
-                          ? "Gratuito"
+                          ? "Grátis"
                           : formatCurrency(event.price)}
                       </span>
                       <div className="flex items-center gap-1">
@@ -260,167 +334,14 @@ export default function MapPage() {
       </div>
 
       {/* Map Area */}
-      <div className="flex-1 relative bg-[#e8ecf4] overflow-hidden">
-        {/* Simulated Map with SVG */}
-        <div className="absolute inset-0">
-          {/* Grid pattern for map feel */}
-          <svg className="w-full h-full" xmlns="http://www.w3.org/2000/svg">
-            <defs>
-              <pattern
-                id="grid"
-                width="40"
-                height="40"
-                patternUnits="userSpaceOnUse"
-              >
-                <path
-                  d="M 40 0 L 0 0 0 40"
-                  fill="none"
-                  stroke="hsl(220 13% 85%)"
-                  strokeWidth="0.5"
-                />
-              </pattern>
-              <pattern
-                id="gridLarge"
-                width="200"
-                height="200"
-                patternUnits="userSpaceOnUse"
-              >
-                <path
-                  d="M 200 0 L 0 0 0 200"
-                  fill="none"
-                  stroke="hsl(220 13% 80%)"
-                  strokeWidth="1"
-                />
-              </pattern>
-              <radialGradient id="mapGlow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stopColor="hsl(250 84% 54%)" stopOpacity="0.05" />
-                <stop offset="100%" stopColor="transparent" stopOpacity="0" />
-              </radialGradient>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#grid)" />
-            <rect width="100%" height="100%" fill="url(#gridLarge)" />
-            <rect width="100%" height="100%" fill="url(#mapGlow)" />
-
-            {/* Brazil outline (simplified) */}
-            <path
-              d="M 45,15 Q 55,12 65,18 Q 72,22 75,30 Q 78,40 72,52 Q 68,60 60,68 Q 55,72 48,75 Q 42,72 38,65 Q 32,55 30,45 Q 28,35 32,25 Q 36,18 45,15 Z"
-              fill="hsl(220 20% 92%)"
-              stroke="hsl(220 13% 80%)"
-              strokeWidth="1.5"
-              transform="scale(1)"
-              className="opacity-60"
-            />
-          </svg>
-
-          {/* City markers */}
-          {cities.map((city) => {
-            const x = lngToX(city.longitude);
-            const y = latToY(city.latitude);
-            const hasEvents = filteredEvents.some(
-              (e) => e.city_id === city.id
-            );
-            const cityEvents = filteredEvents.filter(
-              (e) => e.city_id === city.id
-            );
-
-            return (
-              <div
-                key={city.id}
-                className="absolute transform -translate-x-1/2 -translate-y-1/2 group"
-                style={{ left: `${x}%`, top: `${y}%` }}
-              >
-                {/* Pulse ring for cities with events */}
-                {hasEvents && (
-                  <div className="absolute inset-0 flex items-center justify-center">
-                    <div
-                      className="w-12 h-12 rounded-full animate-ping opacity-20"
-                      style={{ backgroundColor: "#6366f1" }}
-                    />
-                  </div>
-                )}
-
-                {/* City dot */}
-                <button
-                  onClick={() => setSelectedCity(city.id)}
-                  className={`relative z-10 flex items-center justify-center rounded-full transition-all duration-300 ${
-                    hasEvents
-                      ? "w-10 h-10 bg-primary text-white shadow-lg shadow-primary/30 hover:scale-125"
-                      : "w-6 h-6 bg-muted-foreground/30 hover:scale-110"
-                  }`}
-                >
-                  {hasEvents ? (
-                    <span className="text-xs font-bold">
-                      {cityEvents.length}
-                    </span>
-                  ) : (
-                    <div className="w-2 h-2 rounded-full bg-muted-foreground/50" />
-                  )}
-                </button>
-
-                {/* City label */}
-                <div
-                  className={`absolute top-full mt-1 left-1/2 -translate-x-1/2 whitespace-nowrap text-center transition-opacity ${
-                    hasEvents
-                      ? "opacity-100"
-                      : "opacity-0 group-hover:opacity-100"
-                  }`}
-                >
-                  <span
-                    className={`text-[11px] font-semibold px-2 py-0.5 rounded-full ${
-                      hasEvents
-                        ? "bg-card shadow-sm text-foreground"
-                        : "bg-card/80 text-muted-foreground"
-                    }`}
-                  >
-                    {city.name}
-                  </span>
-                </div>
-              </div>
-            );
-          })}
-
-          {/* Event pins */}
-          {filteredEvents.map((event) => {
-            const x = lngToX(event.longitude);
-            const y = latToY(event.latitude);
-            const isSelected = selectedEvent === event.id;
-            const offset = Math.random() * 2 - 1; // slight offset to avoid overlap
-
-            return (
-              <button
-                key={event.id}
-                onClick={() => setSelectedEvent(event.id)}
-                className={`absolute transform -translate-x-1/2 -translate-y-full z-20 transition-all duration-300 ${
-                  isSelected ? "z-30 scale-125" : "hover:scale-110 hover:z-25"
-                }`}
-                style={{
-                  left: `${x + offset}%`,
-                  top: `${y + offset}%`,
-                }}
-              >
-                <div className="relative">
-                  <div
-                    className={`w-8 h-8 rounded-full flex items-center justify-center shadow-lg ${
-                      isSelected ? "ring-3 ring-white" : ""
-                    }`}
-                    style={{
-                      backgroundColor: categoryColors[event.category],
-                    }}
-                  >
-                    <MapPin className="w-4 h-4 text-white" />
-                  </div>
-                  {/* Pin tail */}
-                  <div
-                    className="w-2 h-2 rotate-45 absolute -bottom-0.5 left-1/2 -translate-x-1/2"
-                    style={{
-                      backgroundColor: categoryColors[event.category],
-                    }}
-                  />
-                </div>
-              </button>
-            );
-          })}
-        </div>
+      <div className="flex-1 relative">
+        {loading ? (
+          <div className="flex items-center justify-center h-full">
+            <Loader />
+          </div>
+        ) : (
+          <div id="map" className="h-full w-full" />
+        )}
 
         {/* Map controls */}
         <div className="absolute top-4 right-4 flex flex-col gap-2 z-30">
@@ -428,7 +349,7 @@ export default function MapPage() {
             variant="secondary"
             size="icon"
             className="rounded-xl bg-card shadow-lg border border-border hover:bg-muted w-10 h-10"
-            onClick={() => setZoomLevel(Math.min(zoomLevel + 1, 15))}
+            onClick={() => map?.setZoom(map.getZoom()! + 1)}
           >
             <ZoomIn className="w-4 h-4" />
           </Button>
@@ -436,7 +357,7 @@ export default function MapPage() {
             variant="secondary"
             size="icon"
             className="rounded-xl bg-card shadow-lg border border-border hover:bg-muted w-10 h-10"
-            onClick={() => setZoomLevel(Math.max(zoomLevel - 1, 1))}
+            onClick={() => map?.setZoom(map.getZoom()! - 1)}
           >
             <ZoomOut className="w-4 h-4" />
           </Button>
@@ -445,6 +366,12 @@ export default function MapPage() {
             variant="secondary"
             size="icon"
             className="rounded-xl bg-card shadow-lg border border-border hover:bg-muted w-10 h-10"
+            onClick={() => {
+              if (map) {
+                map.setCenter({ lat: -14.2401, lng: -51.9253 }); // Center of Brazil
+                map.setZoom(4);
+              }
+            }}
           >
             <Locate className="w-4 h-4" />
           </Button>
@@ -467,7 +394,7 @@ export default function MapPage() {
         {/* Zoom indicator */}
         <div className="absolute bottom-4 right-4 bg-card/90 backdrop-blur-sm rounded-xl px-3 py-1.5 shadow-lg border border-border z-30">
           <span className="text-xs font-medium text-muted-foreground">
-            Zoom: {zoomLevel}x
+            Zoom: {map?.getZoom() || 4}x
           </span>
         </div>
 
@@ -521,7 +448,7 @@ export default function MapPage() {
             </button>
             <div className="absolute bottom-3 left-4 right-4">
               <Badge
-                className="rounded-full text-xs border-0 mb-2"
+                className="rounded-full text-[10px] border-0 mb-2"
                 style={{
                   backgroundColor: categoryColors[activeEvent.category],
                   color: "white",
@@ -581,9 +508,7 @@ export default function MapPage() {
                   Disponibilidade
                 </span>
                 <div className="flex items-center gap-1">
-                  <div
-                    className={`w-2 h-2 rounded-full ${statusLabels[activeEvent.status].color}`}
-                  />
+                  <div className={`w-2 h-2 rounded-full ${statusLabels[activeEvent.status].color}`} />
                   <span className="text-xs font-medium">
                     {statusLabels[activeEvent.status].label}
                   </span>
@@ -642,3 +567,88 @@ export default function MapPage() {
     </div>
   );
 }
+
+// Load Google Maps script
+const loadGoogleMapsScript = (callback: () => void) => {
+  if ((window as any).google && (window as any).google.maps) {
+    callback();
+    return;
+  }
+
+  const script = document.createElement("script");
+  script.src = `https://maps.googleapis.com/maps/api/js?key=${process.env.GOOGLE_MAPS_API_KEY}&callback=initMap`;
+  script.async = true;
+  script.defer = true;
+  script.onload = () => {
+    callback();
+  };
+  document.head.appendChild(script);
+};
+
+// Initialize map when script loads
+window.initMap = () => {
+  const mapElement = document.getElementById("map");
+  if (mapElement) {
+    const map = new google.maps.Map(mapElement, {
+      center: { lat: -14.2401, lng: -51.9253 }, // Center of Brazil
+      zoom: 4,
+      mapTypeId: "roadmap",
+      disableDoubleClickZoom: true,
+      gestureHandling: "auto",
+      styles: [
+        {
+          featureType: "administrative",
+          elementType: "geometry",
+          stylers: [{ visibility: "off" }],
+        },
+        {
+          featureType: "administrative.country",
+          elementType: "geometry",
+          stylers: [{ visibility: "on" }],
+        },
+        {
+          featureType: "administrative.province",
+          elementType: "geometry",
+          stylers: [{ visibility: "on" }],
+        },
+        {
+          featureType: "landscape",
+          elementType: "geometry",
+          stylers: [{ visibility: "on" }],
+        },
+        {
+          featureType: "landscape",
+          elementType: "labels",
+          stylers: [{ visibility: "off" }],
+        },
+        {
+          featureType: "poi",
+          elementType: "labels",
+          stylers: [{ visibility: "off" }],
+        },
+        {
+          featureType: "road",
+          elementType: "labels",
+          stylers: [{ visibility: "off" }],
+        },
+        {
+          featureType: "transit",
+          elementType: "labels",
+          stylers: [{ visibility: "off" }],
+        },
+      ],
+    });
+
+    // Handle map ready
+    const mapComponent = document.getElementById("map")?.parentElement;
+    if (mapComponent) {
+      const event = new CustomEvent("mapReady", { detail: { map } });
+      mapComponent.dispatchEvent(event);
+    }
+  }
+};
+
+// Load the script when the component mounts
+loadGoogleMapsScript(() => {
+  console.log("Google Maps script loaded");
+});
