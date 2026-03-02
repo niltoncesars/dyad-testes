@@ -6,17 +6,17 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { events, cities, formatCurrency, formatNumber } from "@/lib/mock-data";
 
-// Load TomTom Maps script
-const loadTomTomMapsScript = (callback: () => void) => {
+// Load  Maps script
+const loadMapsScript = (callback: () => void) => {
   if ((window as any).tt && (window as any).tt.map) {
     callback();
     return;
   }
 
-  const apiKey = import.meta.env.VITE_TOMTOM_API_KEY || "mf45kkwe7ioZEEUsjfUe17Sbwy6sflns";
+  const apiKey = import.meta.env.VITE__API_KEY || "mf45kkwe7ioZEEUsjfUe17Sbwy6sflns";
   
   const script = document.createElement("script");
-  script.src = `https://api.tomtom.com/maps-sdk-js/5.87.0/maploader.js?key=${apiKey}`;
+  script.src = `https://api..com/maps-sdk-js/5.87.0/maploader.js?key=${apiKey}`;
   script.async = true;
   script.defer = true;
   script.onload = () => {
@@ -39,7 +39,7 @@ export default function MapPage() {
       setMapReady(true);
     };
 
-    loadTomTomMapsScript(handleMapReady);
+    loadMapsScript(handleMapReady);
 
     return () => {
       // Cleanup if needed
