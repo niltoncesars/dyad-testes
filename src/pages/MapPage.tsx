@@ -6,17 +6,17 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { events, cities, formatCurrency, formatNumber } from "@/lib/mock-data";
 
-// Load Google Maps script
-const loadGoogleMapsScript = (callback: () => void) => {
-  if ((window as any).google && (window as any).google.maps) {
+// Load TomTom Maps script
+const loadTomTomMapsScript = (callback: () => void) => {
+  if ((window as any).tt && (window as any).tt.map) {
     callback();
     return;
   }
 
-  const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "YOUR_GOOGLE_MAPS_API_KEY_HERE";
+  const apiKey = import.meta.env.VITE_TOMTOM_API_KEY || "mf45kkwe7ioZEEUsjfUe17Sbwy6sflns";
   
   const script = document.createElement("script");
-  script.src = `https://maps.googleapis.com/maps/api/js?key=${apiKey}&callback=initMap`;
+  script.src = `https://api.tomtom.com/maps-sdk-js/5.87.0/maploader.js?key=${apiKey}`;
   script.async = true;
   script.defer = true;
   script.onload = () => {
@@ -24,74 +24,6 @@ const loadGoogleMapsScript = (callback: () => void) => {
   };
   document.head.appendChild(script);
 };
-
-// Initialize map when script loads
-window.initMap = () => {
-  const mapElement = document.getElementById("map");
-  if (mapElement) {
-    const map = new google.maps.Map(mapElement, {
-      center: { lat: -14.2401, lng: -51.9253 }, // Center of Brazil
-      zoom: 4,
-      mapTypeId: "roadmap",
-      disableDoubleClickZoom: true,
-      gestureHandling: "auto",
-      styles: [
-        {
-          featureType: "administrative",
-          elementType: "geometry",
-          stylers: [{ visibility: "off" }],
-        },
-        {
-          featureType: "administrative.country",
-          elementType: "geometry",
-          stylers: [{ visibility: "on" }],
-        },
-        {
-          featureType: "administrative.province",
-          elementType: "geometry",
-          stylers: [{ visibility: "on" }],
-        },
-        {
-          featureType: "landscape",
-          elementType: "geometry",
-          stylers: [{ visibility: "on" }],
-        },
-        {
-          featureType: "landscape",
-          elementType: "labels",
-          stylers: [{ visibility: "off" }],
-        },
-        {
-          featureType: "poi",
-          elementType: "labels",
-          stylers: [{ visibility: "off" }],
-        },
-        {
-          featureType: "road",
-          elementType: "labels",
-          stylers: [{ visibility: "off" }],
-        },
-        {
-          featureType: "transit",
-          elementType: "labels",
-          stylers: [{ visibility: "off" }],
-        },
-      ],
-    });
-
-    // Handle map ready
-    const mapComponent = document.getElementById("map")?.parentElement;
-    if (mapComponent) {
-      const event = new CustomEvent("mapReady", { detail: { map } });
-      mapComponent.dispatchEvent(event);
-    }
-  }
-};
-
-// Load the script when the component mounts
-loadGoogleMapsScript(() => {
-  console.log("Google Maps script loaded");
-});
 
 export default function MapPage() {
   const [selectedCity, setSelectedCity] = useState("all");
@@ -103,20 +35,14 @@ export default function MapPage() {
   const mapRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    const handleMapReady = (event: CustomEvent) => {
-      setMap(event.detail.map);
+    const handleMapReady = () => {
       setMapReady(true);
     };
 
-    const mapElement = document.getElementById("map")?.parentElement;
-    if (mapElement) {
-      mapElement.addEventListener("mapReady", handleMapReady as any);
-    }
+    loadTomTomMapsScript(handleMapReady);
 
     return () => {
-      if (mapElement) {
-        mapElement.removeEventListener("mapReady", handleMapReady as any);
-      }
+      // Cleanup if needed
     };
   }, []);
 
